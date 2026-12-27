@@ -1,5 +1,5 @@
 {
-    "name": "dyskly",
+    "name": "@mkhalfadel/dyskly",
     "version": "0.1.0",
     "description": "An intelligent disk analyzer and cleanup CLI for Linux.",
     "main": "src/index.js",
@@ -20,6 +20,10 @@
     ],
     "author": "Fadel Mkahal",
     "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/MkhalFadel/Dyskly"
+    },
     "engines": {
         "node": ">=20.0.0"
     },

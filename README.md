@@ -1,0 +1,23 @@
+# Dyskly
+
+Dyskly is an intelligent disk analysis and cleanup CLI for Linux. Its goal is
+to help users understand what is consuming disk space and identify files and
+directories that may be suitable for cleanup.
+
+**Status: Under development.** Dyskly is not yet a complete disk analysis or
+cleanup tool.
+
+## Current functionality
+
+The codebase implements scanning metadata for an individual file. The current
+CLI does not yet expose a file-scanning command. Recursive directory scanning,
+disk usage analysis, cleanup recommendations, and cleanup operations are not
+implemented.
+
+## Project
+
+GitHub repository: [MkhalFadel/Dyskly](https://github.com/MkhalFadel/Dyskly)
+
+## License
+
+Dyskly is licensed under the [MIT License](./LICENSE).
