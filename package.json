@@ -1,0 +1,32 @@
+{
+    "name": "dyskly",
+    "version": "0.1.0",
+    "description": "An intelligent disk analyzer and cleanup CLI for Linux.",
+    "main": "src/index.js",
+    "bin": {
+        "dyskly": "src/index.js"
+    },
+    "scripts": {
+        "test": "node --test"
+    },
+    "keywords": [
+        "disk",
+        "disk-usage",
+        "disk-cleanup",
+        "storage",
+        "analyzer",
+        "cli",
+        "linux"
+    ],
+    "author": "Fadel Mkahal",
+    "license": "MIT",
+    "engines": {
+        "node": ">=20.0.0"
+    },
+    "files": [
+        "src",
+        "README.md",
+        "LICENSE"
+    ],
+    "type": "commonjs"
+}
