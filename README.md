@@ -11,9 +11,10 @@ cleanup tool.
 
 The codebase implements metadata scanning for individual files and recursive
 directory trees, plus a read-only analyzer that summarizes logical disk usage,
-counts scanned entries, and reports the five largest files. The current CLI
-does not expose scan or analysis commands. Cleanup recommendations and cleanup
-operations are not implemented.
+counts scanned entries, and reports the five largest files. The CLI supports
+`dyskly scan [path]`; when omitted, it scans the current working directory.
+Use `dyskly --help` or `dyskly scan --help` for usage. Cleanup recommendations
+and cleanup operations are not implemented.
 
 ## Project
 
