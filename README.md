@@ -9,10 +9,11 @@ cleanup tool.
 
 ## Current functionality
 
-The codebase implements scanning metadata for an individual file. The current
-CLI does not yet expose a file-scanning command. Recursive directory scanning,
-disk usage analysis, cleanup recommendations, and cleanup operations are not
-implemented.
+The codebase implements metadata scanning for individual files and recursive
+directory trees, plus a read-only analyzer that summarizes logical disk usage,
+counts scanned entries, and reports the five largest files. The current CLI
+does not expose scan or analysis commands. Cleanup recommendations and cleanup
+operations are not implemented.
 
 ## Project
 
