@@ -39,7 +39,8 @@ test('summarizes an empty root directory', () => {
       directoryCount: 1,
       skippedCount: 0,
       errorCount: 0,
-      largestFiles: []
+      largestFiles: [],
+      recommendations: []
    });
 });
 
@@ -61,7 +62,8 @@ test('counts root files, including zero-byte files', () => {
       largestFiles: [
          { path: '/root/larger.txt', name: 'larger.txt', size: 12 },
          { path: '/root/empty.txt', name: 'empty.txt', size: 0 }
-      ]
+      ],
+      recommendations: []
    });
 });
 
@@ -110,7 +112,8 @@ test('counts nested files, directories, skipped entries, and errors', () => {
       largestFiles: [
          { path: '/root/child/child.txt', name: 'child.txt', size: 40 },
          { path: '/root/root.txt', name: 'root.txt', size: 7 }
-      ]
+      ],
+      recommendations: []
    });
 });
 
@@ -151,9 +154,9 @@ test('returns fewer than five files when fewer are present', () => {
 
 test('does not mutate the scan result or its nested objects', () => {
    const result = createDirectory({
-      size: 3,
+      size: 100 * 1024 * 1024 + 2,
       files: [
-         createFile('/root/z.txt', 1),
+         createFile('/root/z.txt', 100 * 1024 * 1024),
          createFile('/root/a.txt', 2)
       ],
       directories: [
@@ -169,6 +172,108 @@ test('does not mutate the scan result or its nested objects', () => {
    analyzeDiskUsage(result);
 
    assert.deepEqual(result, original);
+});
+
+test('recommends files at or above the default threshold', () => {
+   const threshold = 100 * 1024 * 1024;
+   const result = createDirectory({
+      size: threshold * 3,
+      files: [
+         createFile('/root/below.bin', threshold - 1),
+         createFile('/root/at.bin', threshold),
+         createFile('/root/above.bin', threshold + 1)
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).recommendations, [
+      {
+         type: 'large-file',
+         path: '/root/above.bin',
+         name: 'above.bin',
+         size: threshold + 1,
+         reason: `File is at least ${threshold} bytes; review it to determine whether it is still needed.`
+      },
+      {
+         type: 'large-file',
+         path: '/root/at.bin',
+         name: 'at.bin',
+         size: threshold,
+         reason: `File is at least ${threshold} bytes; review it to determine whether it is still needed.`
+      }
+   ]);
+});
+
+test('uses a configurable large-file threshold', () => {
+   const result = createDirectory({
+      size: 60,
+      files: [
+         createFile('/root/below.bin', 19),
+         createFile('/root/at.bin', 20),
+         createFile('/root/above.bin', 40)
+      ]
+   });
+
+   assert.deepEqual(
+      analyzeDiskUsage(result, { largeFileThreshold: 20 }).recommendations.map(file => file.path),
+      ['/root/above.bin', '/root/at.bin']
+   );
+});
+
+test('identifies qualifying files nested in directories', () => {
+   const threshold = 100 * 1024 * 1024;
+   const result = createDirectory({
+      size: threshold,
+      directories: [
+         createDirectory({
+            path: '/root/nested',
+            name: 'nested',
+            size: threshold,
+            files: [createFile('/root/nested/large.bin', threshold)]
+         })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).recommendations.map(file => file.path), [
+      '/root/nested/large.bin'
+   ]);
+});
+
+test('does not treat a large directory as a large file', () => {
+   const result = createDirectory({
+      directories: [
+         createDirectory({
+            path: '/root/large-directory',
+            name: 'large-directory',
+            size: 500 * 1024 * 1024
+         })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).recommendations, []);
+});
+
+test('returns no recommendations for an empty scan result', () => {
+   assert.deepEqual(analyzeDiskUsage(createDirectory()).recommendations, []);
+});
+
+test('rejects invalid large-file thresholds with a stable error code', () => {
+   const result = createDirectory();
+
+   for (const largeFileThreshold of [-1, NaN, Infinity, '100', null]) {
+      assert.throws(() => analyzeDiskUsage(result, { largeFileThreshold }), {
+         code: 'ERR_INVALID_LARGE_FILE_THRESHOLD',
+         name: 'TypeError'
+      });
+   }
+});
+
+test('rejects invalid analyzer options', () => {
+   for (const options of [null, 1, 'options']) {
+      assert.throws(() => analyzeDiskUsage(createDirectory(), options), {
+         code: 'ERR_INVALID_ANALYZER_OPTIONS',
+         name: 'TypeError'
+      });
+   }
 });
 
 test('rejects invalid and malformed scan results with a stable error code', () => {

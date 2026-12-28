@@ -1,4 +1,12 @@
-function analyzeDiskUsage(scanResult) {
+const { identifyLargeFiles } = require('./rules/largeFileRule');
+
+function analyzeDiskUsage(scanResult, options = {}) {
+   if (!isRecord(options)) {
+      const error = new TypeError('Analyzer options must be an object');
+      error.code = 'ERR_INVALID_ANALYZER_OPTIONS';
+      throw error;
+   }
+
    const summary = {
       fileCount: 0,
       directoryCount: 0,
@@ -27,7 +35,8 @@ function analyzeDiskUsage(scanResult) {
       directoryCount: summary.directoryCount,
       skippedCount: summary.skippedCount,
       errorCount: summary.errorCount,
-      largestFiles: summary.files.slice(0, 5)
+      largestFiles: summary.files.slice(0, 5),
+      recommendations: identifyLargeFiles(scanResult, options.largeFileThreshold)
    };
 }
 
