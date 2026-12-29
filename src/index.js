@@ -175,6 +175,21 @@ function printScanResult(scanResult, summary, duplicatesEnabled = false) {
       });
    }
 
+   lines.push('', 'Old Files:');
+   if (summary.oldFiles.length === 0) {
+      lines.push('  None (no old files found).');
+   } else {
+      summary.oldFiles.forEach((file, index) => {
+         lines.push(
+            `  ${index + 1}. ${file.name}`,
+            `     Path: ${file.path}`,
+            `     Size: ${formatBytes(file.size)} (${formatExactBytes(file.size)})`,
+            `     Modified: ${file.modifiedAt}`,
+            `     Age: ${formatAge(file.ageInDays)} days`
+         );
+      });
+   }
+
    lines.push('', 'Empty Directories:');
    if (summary.emptyDirectories.length === 0) {
       lines.push('  None (no empty directories found).');
@@ -249,6 +264,13 @@ function formatBytes(bytes) {
 
 function formatExactBytes(bytes) {
    return `${bytes} byte${bytes === 1 ? '' : 's'}`;
+}
+
+function formatAge(ageInDays) {
+   if (Number.isInteger(ageInDays)) {
+      return String(ageInDays);
+   }
+   return ageInDays.toFixed(2).replace(/\.?0+$/, '');
 }
 
 function collectErrors(directory) {

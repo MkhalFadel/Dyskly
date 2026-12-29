@@ -152,6 +152,7 @@ test('scans the current working directory with duplicate detection enabled', asy
       assert.match(result.stdout, /Largest Directories:\n  None \(no subdirectories found\)\./);
       assert.match(result.stdout, /Largest files:/);
       assert.match(result.stdout, /File Extensions:\n  1\. \.txt\n     Files: 2\n     Total size: 8 B \(8 bytes\)/);
+      assert.match(result.stdout, /Old Files:\n  None \(no old files found\)\./);
       assert.match(result.stdout, /Empty Directories:\n  None \(no empty directories found\)\./);
       assert.ok(result.stdout.includes(path.join(directory, 'first.txt')));
       assert.ok(result.stdout.includes(path.join(directory, 'second.txt')));
@@ -324,6 +325,50 @@ test('displays extensionless files and nested files', async () => {
    assert.equal(result.stderr, '');
 });
 
+test('displays old files with metadata, sizes, and formatted ages', async () => {
+   const directory = await createTemporaryDirectory();
+   const oldFile = path.join(directory, 'old.txt');
+   const oldTime = Date.now() - 90 * 24 * 60 * 60 * 1000;
+   await fs.promises.writeFile(oldFile, '123456789');
+   await fs.promises.utimes(oldFile, oldTime / 1000, oldTime / 1000);
+   const metadata = await fs.promises.lstat(oldFile);
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(result.stdout, /Old Files:/);
+   assert.match(result.stdout, new RegExp(`1\\. old\\.txt\\n     Path: ${oldFile}`));
+   assert.match(result.stdout, /Size: 9 B \(9 bytes\)/);
+   assert.match(result.stdout, new RegExp(`Modified: ${new Date(metadata.mtimeMs).toISOString()}`));
+   assert.match(result.stdout, /Age: 90(?:\.\d+)? days/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('displays multiple old files in analyzer-provided order with nested paths', async () => {
+   const directory = await createTemporaryDirectory();
+   const nestedDirectory = path.join(directory, 'nested');
+   await fs.promises.mkdir(nestedDirectory);
+   const olderFile = path.join(directory, 'older.txt');
+   const nestedFile = path.join(nestedDirectory, 'nested.txt');
+   const now = Date.now();
+   await fs.promises.writeFile(olderFile, '123456789');
+   await fs.promises.writeFile(nestedFile, '1234');
+   await fs.promises.utimes(olderFile, (now - 95.5 * 24 * 60 * 60 * 1000) / 1000,
+      (now - 95.5 * 24 * 60 * 60 * 1000) / 1000);
+   await fs.promises.utimes(nestedFile, (now - 91.25 * 24 * 60 * 60 * 1000) / 1000,
+      (now - 91.25 * 24 * 60 * 60 * 1000) / 1000);
+
+   const result = await runCli(['scan', directory]);
+
+   const oldFilesSection = result.stdout.split('Old Files:\n')[1].split('Empty Directories:\n')[0];
+   assert.ok(oldFilesSection.indexOf('older.txt') < oldFilesSection.indexOf('nested.txt'));
+   assert.match(oldFilesSection, new RegExp(`Path: ${nestedFile}`));
+   assert.match(oldFilesSection, /Age: 91\.25 days/);
+   assert.match(oldFilesSection, /Age: 95\.5 days/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
 test('handles an empty fileExtensions result', async () => {
    const directory = await createTemporaryDirectory();
 
@@ -336,6 +381,24 @@ test('handles an empty fileExtensions result', async () => {
    );
    assert.ok(
       result.stdout.indexOf('File Extensions:') <
+      result.stdout.indexOf('Empty Directories:')
+   );
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('handles an empty oldFiles result', async () => {
+   const directory = await createTemporaryDirectory();
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(result.stdout, /Old Files:\n  None \(no old files found\)\./);
+   assert.ok(
+      result.stdout.indexOf('File Extensions:') <
+      result.stdout.indexOf('Old Files:')
+   );
+   assert.ok(
+      result.stdout.indexOf('Old Files:') <
       result.stdout.indexOf('Empty Directories:')
    );
    assert.equal(result.exitCode, 0);
