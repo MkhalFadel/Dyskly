@@ -41,6 +41,7 @@ test('summarizes an empty root directory', () => {
       errorCount: 0,
       duplicateHashErrors: 0,
       largestFiles: [],
+      largestDirectories: [],
       recommendations: []
    });
 });
@@ -65,6 +66,7 @@ test('counts root files, including zero-byte files', () => {
          { path: '/root/larger.txt', name: 'larger.txt', size: 12 },
          { path: '/root/empty.txt', name: 'empty.txt', size: 0 }
       ],
+      largestDirectories: [],
       recommendations: []
    });
 });
@@ -115,6 +117,9 @@ test('counts nested files, directories, skipped entries, and errors', () => {
       largestFiles: [
          { path: '/root/child/child.txt', name: 'child.txt', size: 40 },
          { path: '/root/root.txt', name: 'root.txt', size: 7 }
+      ],
+      largestDirectories: [
+         { path: '/root/child', name: 'child', size: 40 }
       ],
       recommendations: []
    });
@@ -175,6 +180,61 @@ test('does not mutate the scan result or its nested objects', () => {
    analyzeDiskUsage(result);
 
    assert.deepEqual(result, original);
+});
+
+test('includes nested largest directories and excludes the root', () => {
+   const result = createDirectory({
+      path: '/root',
+      name: 'root',
+      size: 100,
+      directories: [
+         createDirectory({
+            path: '/root/nested',
+            name: 'nested',
+            size: 60,
+            directories: [
+               createDirectory({
+                  path: '/root/nested/deep',
+                  name: 'deep',
+                  size: 20
+               })
+            ]
+         }),
+         createDirectory({
+            path: '/root/other',
+            name: 'other',
+            size: 40
+         })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).largestDirectories, [
+      { path: '/root/nested', name: 'nested', size: 60 },
+      { path: '/root/other', name: 'other', size: 40 },
+      { path: '/root/nested/deep', name: 'deep', size: 20 }
+   ]);
+});
+
+test('returns only five largest directories with deterministic ordering', () => {
+   const result = createDirectory({
+      directories: [
+         createDirectory({ path: '/root/zeta', name: 'zeta', size: 20 }),
+         createDirectory({ path: '/root/alpha', name: 'alpha', size: 20 }),
+         createDirectory({ path: '/root/six', name: 'six', size: 10 }),
+         createDirectory({ path: '/root/two', name: 'two', size: 60 }),
+         createDirectory({ path: '/root/five', name: 'five', size: 30 }),
+         createDirectory({ path: '/root/four', name: 'four', size: 40 }),
+         createDirectory({ path: '/root/three', name: 'three', size: 50 })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).largestDirectories, [
+      { path: '/root/two', name: 'two', size: 60 },
+      { path: '/root/three', name: 'three', size: 50 },
+      { path: '/root/four', name: 'four', size: 40 },
+      { path: '/root/five', name: 'five', size: 30 },
+      { path: '/root/alpha', name: 'alpha', size: 20 }
+   ]);
 });
 
 test('recommends files at or above the default threshold', () => {
@@ -449,4 +509,31 @@ test('does not mutate scan or duplicate hash results during analysis', () => {
 
    assert.deepEqual(scanResult, originalScanResult);
    assert.deepEqual(duplicateHashResult, originalDuplicateHashResult);
+});
+
+test('does not mutate the duplicate hash result', () => {
+   const scanResult = createDirectory();
+   const duplicateHashResult = {
+      algorithm: 'sha256',
+      hashes: [
+         {
+            path: '/root/one.txt',
+            name: 'one.txt',
+            size: 4,
+            digest: 'a'.repeat(64)
+         },
+         {
+            path: '/root/two.txt',
+            name: 'two.txt',
+            size: 4,
+            digest: 'a'.repeat(64)
+         }
+      ],
+      errors: []
+   };
+   const original = structuredClone(duplicateHashResult);
+
+   analyzeDiskUsage(scanResult, { duplicateHashResult });
+
+   assert.deepEqual(duplicateHashResult, original);
 });
