@@ -43,6 +43,7 @@ test('summarizes an empty root directory', () => {
       largestFiles: [],
       largestDirectories: [],
       emptyDirectories: [],
+      fileExtensions: [],
       recommendations: []
    });
 });
@@ -69,6 +70,9 @@ test('counts root files, including zero-byte files', () => {
       ],
       largestDirectories: [],
       emptyDirectories: [],
+      fileExtensions: [
+         { extension: '.txt', fileCount: 2, totalSize: 12 }
+      ],
       recommendations: []
    });
 });
@@ -124,6 +128,9 @@ test('counts nested files, directories, skipped entries, and errors', () => {
          { path: '/root/child', name: 'child', size: 40 }
       ],
       emptyDirectories: [],
+      fileExtensions: [
+         { extension: '.txt', fileCount: 2, totalSize: 47 }
+      ],
       recommendations: []
    });
 });
@@ -279,6 +286,34 @@ test('keeps empty directories separate from recommendations', () => {
 
    assert.deepEqual(summary.emptyDirectories, [
       { path: '/root/empty', name: 'empty' }
+   ]);
+   assert.deepEqual(summary.recommendations, []);
+});
+
+test('includes extension groups in the summary and keeps them separate from recommendations', () => {
+   const result = createDirectory({
+      files: [
+         createFile('/root/one.JS', 2),
+         createFile('/root/two.js', 3),
+         createFile('/root/README', 4)
+      ],
+      directories: [
+         createDirectory({
+            path: '/root/nested',
+            name: 'nested',
+            files: [
+               createFile('/root/nested/deep.txt', 5)
+            ]
+         })
+      ]
+   });
+
+   const summary = analyzeDiskUsage(result);
+
+   assert.deepEqual(summary.fileExtensions, [
+      { extension: '.js', fileCount: 2, totalSize: 5 },
+      { extension: '.txt', fileCount: 1, totalSize: 5 },
+      { extension: null, fileCount: 1, totalSize: 4 }
    ]);
    assert.deepEqual(summary.recommendations, []);
 });
@@ -611,6 +646,32 @@ test('does not mutate scan or duplicate hash results during analysis', () => {
 
    assert.deepEqual(scanResult, originalScanResult);
    assert.deepEqual(duplicateHashResult, originalDuplicateHashResult);
+});
+
+test('keeps existing duplicate hash handling unchanged while including extension groups', () => {
+   const scanResult = createDirectory({
+      files: [
+         createFile('/root/one.txt', 4),
+         createFile('/root/two.txt', 4)
+      ]
+   });
+   const duplicateHashResult = {
+      algorithm: 'sha256',
+      hashes: [
+         { path: '/root/one.txt', name: 'one.txt', size: 4, digest: 'a'.repeat(64) },
+         { path: '/root/two.txt', name: 'two.txt', size: 4, digest: 'a'.repeat(64) }
+      ],
+      errors: []
+   };
+
+   const summary = analyzeDiskUsage(scanResult, { duplicateHashResult });
+
+   assert.equal(summary.duplicateHashErrors, 0);
+   assert.deepEqual(summary.fileExtensions, [
+      { extension: '.txt', fileCount: 2, totalSize: 8 }
+   ]);
+   assert.equal(summary.recommendations.length, 1);
+   assert.equal(summary.recommendations[0].type, 'duplicate-file');
 });
 
 test('does not mutate the duplicate hash result', () => {
