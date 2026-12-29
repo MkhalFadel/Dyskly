@@ -110,6 +110,8 @@ test('supports scan command help', async () => {
 
    assert.match(result.stdout, /Usage: dyskly scan \[path\]/);
    assert.match(result.stdout, /current working directory is scanned/);
+   assert.match(result.stdout, /--duplicates/);
+   assert.match(result.stdout, /before or after path/);
    assert.equal(result.exitCode, 0);
 });
 
@@ -129,6 +131,129 @@ test('scans the current working directory when no path is provided', async () =>
       assert.equal(result.stderr, '');
    } finally {
       process.chdir(originalDirectory);
+   }
+});
+
+test('scans the current working directory with duplicate detection enabled', async () => {
+   const directory = await createTemporaryDirectory();
+   await fs.promises.writeFile(path.join(directory, 'first.txt'), 'same');
+   await fs.promises.writeFile(path.join(directory, 'second.txt'), 'same');
+   const originalDirectory = process.cwd();
+
+   try {
+      process.chdir(directory);
+      const result = await runCli(['scan', '--duplicates']);
+
+      assert.match(result.stdout, new RegExp(`Scanned directory: ${directory}`));
+      assert.match(result.stdout, /Duplicate hashing errors: 0/);
+      assert.match(result.stdout, /Duplicate files:/);
+      assert.match(result.stdout, /Group 1: 2 matching files/);
+      assert.match(result.stdout, /Size: 4 B \(4 bytes\)/);
+      assert.ok(result.stdout.includes(path.join(directory, 'first.txt')));
+      assert.ok(result.stdout.includes(path.join(directory, 'second.txt')));
+      assert.equal(result.exitCode, 0);
+      assert.equal(result.stderr, '');
+   } finally {
+      process.chdir(originalDirectory);
+   }
+});
+
+test('accepts --duplicates before a supplied path', async () => {
+   const directory = await createTemporaryDirectory();
+   await fs.promises.writeFile(path.join(directory, 'one.txt'), 'dupe');
+   await fs.promises.writeFile(path.join(directory, 'two.txt'), 'dupe');
+
+   const result = await runCli(['scan', '--duplicates', directory]);
+
+   assert.match(result.stdout, new RegExp(`Scanned directory: ${directory}`));
+   assert.match(result.stdout, /Group 1: 2 matching files/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('accepts --duplicates after a supplied path and reports multiple groups and large files', async () => {
+   const directory = await createTemporaryDirectory();
+   await fs.promises.writeFile(path.join(directory, 'small-one.txt'), 'same');
+   await fs.promises.writeFile(path.join(directory, 'small-two.txt'), 'same');
+   await fs.promises.writeFile(path.join(directory, 'large-one.txt'), 'content');
+   await fs.promises.writeFile(path.join(directory, 'large-two.txt'), 'content');
+   const largeFilePath = path.join(directory, 'large-sparse.bin');
+   await fs.promises.writeFile(largeFilePath, '');
+   await fs.promises.truncate(largeFilePath, 100 * 1024 * 1024);
+
+   const result = await runCli(['scan', directory, '--duplicates']);
+
+   assert.match(result.stdout, /Large files to review:/);
+   assert.ok(result.stdout.includes(largeFilePath));
+   assert.match(result.stdout, /Duplicate files:/);
+   assert.match(result.stdout, /Group 1: 2 matching files/);
+   assert.match(result.stdout, /Group 2: 2 matching files/);
+   assert.match(result.stdout, /Size: 7 B \(7 bytes\)/);
+   assert.match(result.stdout, /Size: 4 B \(4 bytes\)/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('does not open files for duplicate hashing without the flag', async () => {
+   const directory = await createTemporaryDirectory();
+   await fs.promises.writeFile(path.join(directory, 'one.txt'), 'same-size');
+   await fs.promises.writeFile(path.join(directory, 'two.txt'), 'same-size');
+   const originalOpen = fs.promises.open;
+   let openCount = 0;
+   fs.promises.open = async function (...args) {
+      openCount += 1;
+      return originalOpen.apply(this, args);
+   };
+
+   try {
+      const result = await runCli(['scan', directory]);
+
+      assert.equal(openCount, 0);
+      assert.doesNotMatch(result.stdout, /Duplicate hashing errors|Duplicate files:/);
+      assert.equal(result.exitCode, 0);
+   } finally {
+      fs.promises.open = originalOpen;
+   }
+});
+
+test('displays hashing errors separately from scanner errors', async () => {
+   const directory = await createTemporaryDirectory();
+   const nestedPath = path.join(directory, 'nested');
+   await fs.promises.mkdir(nestedPath);
+   await fs.promises.writeFile(path.join(nestedPath, 'will-disappear.txt'), 'gone');
+   await fs.promises.writeFile(path.join(directory, 'one.txt'), 'same');
+   await fs.promises.writeFile(path.join(directory, 'two.txt'), 'same');
+   const originalReaddir = fs.promises.readdir;
+   const originalOpen = fs.promises.open;
+   fs.promises.readdir = async function (directoryPath, ...args) {
+      if (directoryPath === nestedPath) {
+         await fs.promises.rm(nestedPath, { recursive: true });
+      }
+      return originalReaddir.call(this, directoryPath, ...args);
+   };
+   fs.promises.open = async function (filePath, ...args) {
+      if (typeof filePath === 'string' && filePath.endsWith('/one.txt')) {
+         const error = new Error('Permission denied');
+         error.code = 'EACCES';
+         throw error;
+      }
+      return originalOpen.call(this, filePath, ...args);
+   };
+
+   try {
+      const result = await runCli(['scan', directory, '--duplicates']);
+
+      assert.match(result.stdout, /Errors: 1/);
+      assert.match(result.stdout, /Duplicate hashing errors: 1/);
+      assert.match(result.stderr, /Warning: Scan incomplete/);
+      assert.match(result.stderr, /Warning: Duplicate detection incomplete/);
+      assert.match(result.stderr, /Duplicate hashing errors:/);
+      assert.match(result.stderr, new RegExp(`${path.join(directory, 'one.txt')} \\[EACCES\\]`));
+      assert.match(result.stderr, new RegExp(`${nestedPath} \\[ENOENT\\]`));
+      assert.equal(result.exitCode, 1);
+   } finally {
+      fs.promises.readdir = originalReaddir;
+      fs.promises.open = originalOpen;
    }
 });
 
@@ -219,6 +344,13 @@ test('rejects unsupported scan options', async () => {
    const result = await runCli(['scan', '--unknown']);
 
    assert.match(result.stderr, /Unsupported scan option: --unknown/);
+   assert.equal(result.exitCode, 1);
+});
+
+test('rejects repeated --duplicates flags', async () => {
+   const result = await runCli(['scan', '--duplicates', '--duplicates']);
+
+   assert.match(result.stderr, /--duplicates option may only be specified once/);
    assert.equal(result.exitCode, 1);
 });
 

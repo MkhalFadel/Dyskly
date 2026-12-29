@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const { scanDirectory } = require('./scanner/directoryScanner');
+const { scanDuplicateFiles } = require('./scanner/duplicateFileScanner');
 const { analyzeDiskUsage } = require('./analyzer/diskAnalyzer');
 
 async function main(args = process.argv.slice(2)) {
@@ -23,21 +24,45 @@ async function main(args = process.argv.slice(2)) {
       return;
    }
 
-   if (args.length > 2) {
-      reportArgumentError('The scan command accepts only one path');
-      return;
-   }
+   let directoryPath;
+   let pathProvided = false;
+   let duplicatesEnabled = false;
+   for (const argument of args.slice(1)) {
+      if (argument === '--duplicates') {
+         if (duplicatesEnabled) {
+            reportArgumentError('The --duplicates option may only be specified once');
+            return;
+         }
+         duplicatesEnabled = true;
+         continue;
+      }
 
-   const directoryPath = args.length === 2 ? args[1] : process.cwd();
-   if (directoryPath.startsWith('-')) {
-      reportArgumentError(`Unsupported scan option: ${directoryPath}`);
-      return;
+      if (argument.startsWith('-')) {
+         reportArgumentError(`Unsupported scan option: ${argument}`);
+         return;
+      }
+
+      if (pathProvided) {
+         reportArgumentError('The scan command accepts only one path');
+         return;
+      }
+      directoryPath = argument;
+      pathProvided = true;
+   }
+   if (!pathProvided) {
+      directoryPath = process.cwd();
    }
 
    try {
       const scanResult = await scanDirectory(directoryPath);
-      const summary = analyzeDiskUsage(scanResult);
-      printScanResult(scanResult, summary);
+      const duplicateHashResult = duplicatesEnabled
+         ? await scanDuplicateFiles(scanResult)
+         : undefined;
+      const summary = analyzeDiskUsage(
+         scanResult,
+         duplicatesEnabled ? { duplicateHashResult } : undefined
+      );
+      printScanResult(scanResult, summary, duplicatesEnabled);
 
       if (summary.errorCount > 0) {
          process.exitCode = 1;
@@ -46,6 +71,18 @@ async function main(args = process.argv.slice(2)) {
          );
          console.error('Errors:');
          for (const error of collectErrors(scanResult)) {
+            const code = error.code ? ` [${error.code}]` : '';
+            console.error(`  ${error.path}${code}: ${error.message}`);
+         }
+      }
+
+      if (summary.duplicateHashErrors > 0) {
+         process.exitCode = 1;
+         console.error(
+            `Warning: Duplicate detection incomplete; results may be incomplete (${summary.duplicateHashErrors} hashing error${summary.duplicateHashErrors === 1 ? '' : 's'}).`
+         );
+         console.error('Duplicate hashing errors:');
+         for (const error of duplicateHashResult.errors) {
             const code = error.code ? ` [${error.code}]` : '';
             console.error(`  ${error.path}${code}: ${error.message}`);
          }
@@ -73,7 +110,8 @@ function printScanHelp() {
       'Usage: dyskly scan [path]',
       '',
       'Recursively scans a directory and reports logical disk usage.',
-      'If path is omitted, the current working directory is scanned.'
+      'If path is omitted, the current working directory is scanned.',
+      'Use --duplicates to detect matching files; the flag may appear before or after path.'
    ].join('\n'));
 }
 
@@ -82,7 +120,7 @@ function reportArgumentError(message) {
    console.error(`${message}\nRun "dyskly --help" for usage.`);
 }
 
-function printScanResult(scanResult, summary) {
+function printScanResult(scanResult, summary, duplicatesEnabled = false) {
    const lines = [
       'Dyskly disk usage summary',
       `Scanned directory: ${scanResult.path}`,
@@ -90,10 +128,13 @@ function printScanResult(scanResult, summary) {
       `Files: ${summary.fileCount}`,
       `Directories: ${summary.directoryCount}`,
       `Skipped objects: ${summary.skippedCount}`,
-      `Errors: ${summary.errorCount}`,
-      '',
-      'Largest files:'
+      `Errors: ${summary.errorCount}`
    ];
+
+   if (duplicatesEnabled) {
+      lines.push(`Duplicate hashing errors: ${summary.duplicateHashErrors}`);
+   }
+   lines.push('', 'Largest files:');
 
    if (summary.largestFiles.length === 0) {
       lines.push('  None (no regular files found).');
@@ -105,6 +146,46 @@ function printScanResult(scanResult, summary) {
             `     Size: ${formatBytes(file.size)} (${formatExactBytes(file.size)})`
          );
       });
+   }
+
+   if (duplicatesEnabled) {
+      const largeFileRecommendations = summary.recommendations.filter(
+         recommendation => recommendation.type === 'large-file'
+      );
+      const duplicateRecommendations = summary.recommendations.filter(
+         recommendation => recommendation.type === 'duplicate-file'
+      );
+
+      lines.push('', 'Recommendations:');
+      if (largeFileRecommendations.length === 0) {
+         lines.push('  Large files to review: None.');
+      } else {
+         lines.push('  Large files to review:');
+         largeFileRecommendations.forEach(recommendation => {
+            lines.push(
+               `    ${recommendation.name}`,
+               `      Path: ${recommendation.path}`,
+               `      Size: ${formatBytes(recommendation.size)} (${formatExactBytes(recommendation.size)})`
+            );
+         });
+      }
+
+      if (duplicateRecommendations.length === 0) {
+         lines.push('  Duplicate files: None found.');
+      } else {
+         lines.push('  Duplicate files:');
+         duplicateRecommendations.forEach((recommendation, index) => {
+            lines.push(
+               `    Group ${index + 1}: ${recommendation.files.length} matching files`,
+               `      Size: ${formatBytes(recommendation.size)} (${formatExactBytes(recommendation.size)})`,
+               `      ${recommendation.reason}`,
+               '      Paths:'
+            );
+            for (const file of recommendation.files) {
+               lines.push(`        ${file.path}`);
+            }
+         });
+      }
    }
 
    console.log(lines.join('\n'));
