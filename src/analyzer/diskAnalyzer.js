@@ -3,6 +3,7 @@ const { identifyDuplicateFiles } = require('./rules/duplicateFileRule');
 const { identifyLargestDirectories } = require('./rules/largeDirectoryRule');
 const { identifyEmptyDirectories } = require('./rules/emptyDirectoryRule');
 const { identifyFileExtensions } = require('./rules/fileExtensionRule');
+const { identifyOldFiles } = require('./rules/oldFileRule');
 
 function analyzeDiskUsage(scanResult, options = {}) {
    if (!isRecord(options)) {
@@ -41,6 +42,18 @@ function analyzeDiskUsage(scanResult, options = {}) {
    const duplicateHashErrors = hasDuplicateHashResult
       ? options.duplicateHashResult.errors.length
       : 0;
+   const oldFileThreshold = options.oldFileThreshold === undefined
+      ? 90
+      : options.oldFileThreshold;
+   if (typeof oldFileThreshold !== 'number' ||
+      !Number.isFinite(oldFileThreshold) ||
+      oldFileThreshold < 0) {
+      const error = new TypeError(
+         'oldFileThreshold must be a finite, non-negative number'
+      );
+      error.code = 'ERR_INVALID_OLD_FILE_THRESHOLD';
+      throw error;
+   }
 
    return {
       totalSize: scanResult.size,
@@ -53,6 +66,10 @@ function analyzeDiskUsage(scanResult, options = {}) {
       largestDirectories: identifyLargestDirectories(scanResult),
       emptyDirectories: identifyEmptyDirectories(scanResult),
       fileExtensions: identifyFileExtensions(scanResult),
+      oldFiles: identifyOldFiles(scanResult, {
+         olderThanDays: oldFileThreshold,
+         ...(options.now === undefined ? {} : { now: options.now })
+      }),
       recommendations: [
          ...largeFileRecommendations,
          ...duplicateFileRecommendations

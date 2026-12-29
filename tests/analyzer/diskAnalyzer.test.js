@@ -23,12 +23,13 @@ function createDirectory({
    };
 }
 
-function createFile(path, size) {
+function createFile(path, size, mtime = Date.now()) {
    return {
       path,
       name: path.slice(path.lastIndexOf('/') + 1),
       size,
-      type: 'file'
+      type: 'file',
+      mtime
    };
 }
 
@@ -44,6 +45,7 @@ test('summarizes an empty root directory', () => {
       largestDirectories: [],
       emptyDirectories: [],
       fileExtensions: [],
+      oldFiles: [],
       recommendations: []
    });
 });
@@ -73,6 +75,7 @@ test('counts root files, including zero-byte files', () => {
       fileExtensions: [
          { extension: '.txt', fileCount: 2, totalSize: 12 }
       ],
+      oldFiles: [],
       recommendations: []
    });
 });
@@ -131,6 +134,7 @@ test('counts nested files, directories, skipped entries, and errors', () => {
       fileExtensions: [
          { extension: '.txt', fileCount: 2, totalSize: 47 }
       ],
+      oldFiles: [],
       recommendations: []
    });
 });
@@ -190,6 +194,73 @@ test('does not mutate the scan result or its nested objects', () => {
    analyzeDiskUsage(result);
 
    assert.deepEqual(result, original);
+});
+
+test('returns an empty oldFiles array when no files meet the default threshold', () => {
+   const now = 100 * 24 * 60 * 60 * 1000;
+   const result = createDirectory({
+      files: [
+         createFile('/root/recent.txt', 4, now - 89 * 24 * 60 * 60 * 1000)
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result, { now }).oldFiles, []);
+});
+
+test('reports nested old files using the default threshold', () => {
+   const now = 100 * 24 * 60 * 60 * 1000;
+   const result = createDirectory({
+      directories: [
+         createDirectory({
+            path: '/root/nested',
+            name: 'nested',
+            files: [
+               createFile(
+                  '/root/nested/old.txt',
+                  6,
+                  now - 90 * 24 * 60 * 60 * 1000
+               )
+            ]
+         })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result, { now }).oldFiles, [{
+      path: '/root/nested/old.txt',
+      name: 'old.txt',
+      size: 6,
+      modifiedAt: new Date(now - 90 * 24 * 60 * 60 * 1000).toISOString(),
+      ageInDays: 90
+   }]);
+});
+
+test('uses a custom old-file threshold', () => {
+   const now = 100 * 24 * 60 * 60 * 1000;
+   const result = createDirectory({
+      files: [
+         createFile('/root/at.txt', 2, now - 10 * 24 * 60 * 60 * 1000),
+         createFile('/root/below.txt', 3, now - 9 * 24 * 60 * 60 * 1000)
+      ]
+   });
+
+   assert.deepEqual(
+      analyzeDiskUsage(result, {
+         oldFileThreshold: 10,
+         now
+      }).oldFiles.map(file => file.path),
+      ['/root/at.txt']
+   );
+});
+
+test('rejects invalid old-file thresholds with a stable error code', () => {
+   const result = createDirectory();
+
+   for (const oldFileThreshold of [-1, NaN, Infinity, '90', null]) {
+      assert.throws(() => analyzeDiskUsage(result, { oldFileThreshold }), {
+         code: 'ERR_INVALID_OLD_FILE_THRESHOLD',
+         name: 'TypeError'
+      });
+   }
 });
 
 test('reports one empty child directory', () => {
