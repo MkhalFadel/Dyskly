@@ -161,6 +161,18 @@ function printScanResult(scanResult, summary, duplicatesEnabled = false) {
       });
    }
 
+   lines.push('', 'Empty Directories:');
+   if (summary.emptyDirectories.length === 0) {
+      lines.push('  None (no empty directories found).');
+   } else {
+      summary.emptyDirectories.forEach((directory, index) => {
+         lines.push(
+            `  ${index + 1}. ${directory.name}`,
+            `     Path: ${directory.path}`
+         );
+      });
+   }
+
    if (duplicatesEnabled) {
       const largeFileRecommendations = summary.recommendations.filter(
          recommendation => recommendation.type === 'large-file'
