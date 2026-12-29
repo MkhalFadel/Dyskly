@@ -55,6 +55,24 @@ Largest Directories:
      Size: 12.34 MiB (12944922 bytes)
 ```
 
+The report also includes a separate "Empty Directories" section. A directory is
+listed only when it contains no regular files, no child directories, no skipped
+entries, and no scan errors. The scanned root directory itself is excluded, and
+a parent containing an empty child is not reported as empty; only genuinely
+empty leaf directories are listed. Results are sorted by path and display each
+directory's name and path.
+
+For example:
+
+```text
+Empty Directories:
+  1. cache
+     Path: /path/to/cache
+```
+
+Empty-directory results are informational only. An empty directory is not
+necessarily safe to delete, and Dyskly does not delete it automatically.
+
 Files at least 100 MiB are listed as recommendations for review; size alone
 does not determine whether a file is needed.
 
