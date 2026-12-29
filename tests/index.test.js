@@ -151,6 +151,7 @@ test('scans the current working directory with duplicate detection enabled', asy
       assert.match(result.stdout, /Size: 4 B \(4 bytes\)/);
       assert.match(result.stdout, /Largest Directories:\n  None \(no subdirectories found\)\./);
       assert.match(result.stdout, /Largest files:/);
+      assert.match(result.stdout, /File Extensions:\n  1\. \.txt\n     Files: 2\n     Total size: 8 B \(8 bytes\)/);
       assert.match(result.stdout, /Empty Directories:\n  None \(no empty directories found\)\./);
       assert.ok(result.stdout.includes(path.join(directory, 'first.txt')));
       assert.ok(result.stdout.includes(path.join(directory, 'second.txt')));
@@ -276,6 +277,67 @@ test('scans a supplied path and displays the summary and largest files', async (
    assert.ok(result.stdout.indexOf('large.txt') < result.stdout.indexOf('small.txt'));
    assert.match(result.stdout, new RegExp(`Path: ${path.join(directory, 'large.txt')}`));
    assert.match(result.stdout, /Size: 9 B \(9 bytes\)/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('displays one extension group with count and exact and human-readable sizes', async () => {
+   const directory = await createTemporaryDirectory();
+   await fs.promises.writeFile(path.join(directory, 'example.txt'), '123456789');
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(result.stdout, /File Extensions:/);
+   assert.match(result.stdout, /1\. \.txt\n     Files: 1\n     Total size: 9 B \(9 bytes\)/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('displays multiple extension groups in analyzer sort order', async () => {
+   const directory = await createTemporaryDirectory();
+   await fs.promises.writeFile(path.join(directory, 'large.json'), '123456789');
+   await fs.promises.writeFile(path.join(directory, 'small.js'), '12');
+   await fs.promises.writeFile(path.join(directory, 'README'), '1234');
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(
+      result.stdout,
+      /File Extensions:\n  1\. \.json\n     Files: 1\n     Total size: 9 B \(9 bytes\)\n  2\. No extension\n     Files: 1\n     Total size: 4 B \(4 bytes\)\n  3\. \.js\n     Files: 1\n     Total size: 2 B \(2 bytes\)/
+   );
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('displays extensionless files and nested files', async () => {
+   const directory = await createTemporaryDirectory();
+   const nestedDirectory = path.join(directory, 'nested');
+   await fs.promises.mkdir(nestedDirectory);
+   await fs.promises.writeFile(path.join(directory, 'README'), '1234');
+   await fs.promises.writeFile(path.join(nestedDirectory, 'nested.txt'), '123456789');
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(result.stdout, /1\. \.txt\n     Files: 1\n     Total size: 9 B \(9 bytes\)/);
+   assert.match(result.stdout, /2\. No extension\n     Files: 1\n     Total size: 4 B \(4 bytes\)/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
+test('handles an empty fileExtensions result', async () => {
+   const directory = await createTemporaryDirectory();
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(result.stdout, /File Extensions:\n  None \(no files found\)\./);
+   assert.ok(
+      result.stdout.indexOf('Largest Directories:') <
+      result.stdout.indexOf('File Extensions:')
+   );
+   assert.ok(
+      result.stdout.indexOf('File Extensions:') <
+      result.stdout.indexOf('Empty Directories:')
+   );
    assert.equal(result.exitCode, 0);
    assert.equal(result.stderr, '');
 });

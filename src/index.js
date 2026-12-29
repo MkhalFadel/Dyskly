@@ -161,6 +161,20 @@ function printScanResult(scanResult, summary, duplicatesEnabled = false) {
       });
    }
 
+   lines.push('', 'File Extensions:');
+   if (summary.fileExtensions.length === 0) {
+      lines.push('  None (no files found).');
+   } else {
+      summary.fileExtensions.forEach((group, index) => {
+         const extension = group.extension === null ? 'No extension' : group.extension;
+         lines.push(
+            `  ${index + 1}. ${extension}`,
+            `     Files: ${group.fileCount}`,
+            `     Total size: ${formatBytes(group.totalSize)} (${formatExactBytes(group.totalSize)})`
+         );
+      });
+   }
+
    lines.push('', 'Empty Directories:');
    if (summary.emptyDirectories.length === 0) {
       lines.push('  None (no empty directories found).');
