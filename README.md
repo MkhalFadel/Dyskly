@@ -1,22 +1,66 @@
 # Dyskly
 
-Dyskly is an intelligent disk analysis and cleanup CLI for Linux. Its goal is
-to help users understand what is consuming disk space and identify files and
-directories that may be suitable for cleanup.
+Dyskly is a read-only disk analysis CLI for Linux. It helps users understand
+what is consuming disk space and identify large or duplicate files for manual
+review. Dyskly does not automatically delete files.
 
 **Status: Under development.** Dyskly is not yet a complete disk analysis or
 cleanup tool.
 
-## Current functionality
+## Installation
 
-The codebase implements metadata scanning for individual files and recursive
-directory trees, plus a read-only analyzer that summarizes logical disk usage,
-counts scanned entries, reports the five largest files, and recommends review
-of files at least 100 MiB in size. These recommendations are informational and
-do not indicate that a file is safe to delete. The CLI supports
-`dyskly scan [path]`; when omitted, it scans the current working directory.
-Use `dyskly --help` or `dyskly scan --help` for usage. Cleanup recommendations
-based on other criteria and cleanup operations are not implemented.
+Requires Node.js 20 or later.
+
+```sh
+npm install --global @mkhalfadel/dyskly
+```
+
+## Usage
+
+```sh
+dyskly scan
+dyskly scan /path/to/directory
+dyskly scan --duplicates
+dyskly scan /path/to/directory --duplicates
+dyskly scan --duplicates /path/to/directory
+```
+
+When no path is supplied, Dyskly scans the current working directory. Duplicate
+detection is opt-in; the `--duplicates` flag may appear before or after the
+path. For help, run:
+
+```sh
+dyskly --help
+dyskly scan --help
+```
+
+## Scan report
+
+A scan reports the directory, total logical size, file and directory counts,
+skipped objects, scanning errors, and the five largest files. Files at least
+100 MiB are listed as recommendations for review; size alone does not determine
+whether a file is needed.
+
+With `--duplicates`, Dyskly also reports groups of files with matching sizes
+and SHA-256 content hashes, including each group's size, matching-file count,
+and paths. It hashes only files whose recorded size is shared by at least one
+other scanned file. Duplicate groups are recommendations for manual review,
+not deletion instructions.
+
+Directory scanning errors and duplicate hashing errors are reported separately.
+If either operation is incomplete, Dyskly reports the errors and exits with a
+nonzero status.
+
+## Limitations
+
+- Reported file sizes are logical sizes, not allocated disk space.
+- Hard links can appear as duplicate paths while sharing the same underlying
+  storage; duplicate detection does not calculate recoverable space.
+- Safe duplicate hashing currently relies on Linux `/proc/self/fd` directory
+  traversal. If this mechanism is unavailable, hashing fails safely rather
+  than falling back to less-protected path traversal.
+- Dyskly does not automatically delete files. Cleanup operations and other
+  cleanup recommendations are not implemented.
 
 ## Project
 
