@@ -73,6 +73,32 @@ Empty Directories:
 Empty-directory results are informational only. An empty directory is not
 necessarily safe to delete, and Dyskly does not delete it automatically.
 
+The report also includes a separate "File Extensions" section. Regular files
+are grouped by their final extension, using `path.extname()` semantics.
+Extensions are normalized to lowercase, so `.JS` and `.js` belong to the same
+group. Files without an extension are shown as "No extension."
+
+Hidden-file handling uses the final extension as well: `.gitignore` is treated
+as extensionless, while `.env.local` is grouped under `.local`. Files from
+nested directories are included.
+
+Each group displays the extension, file count, and total logical size in both
+human-readable and exact-byte formats. Groups are sorted by total size from
+largest to smallest. When sizes tie, named extensions are sorted alphabetically
+and the "No extension" group is placed last.
+
+For example:
+
+```text
+File Extensions:
+  1. .json
+     Files: 2
+     Total size: 12.34 MiB (12944922 bytes)
+```
+
+File-extension analysis is informational only. Dyskly identifies extensions
+from filenames; it does not inspect file contents or automatically delete files.
+
 Files at least 100 MiB are listed as recommendations for review; size alone
 does not determine whether a file is needed.
 
