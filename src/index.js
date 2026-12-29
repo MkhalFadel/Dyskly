@@ -148,6 +148,19 @@ function printScanResult(scanResult, summary, duplicatesEnabled = false) {
       });
    }
 
+   lines.push('', 'Largest Directories:');
+   if (summary.largestDirectories.length === 0) {
+      lines.push('  None (no subdirectories found).');
+   } else {
+      summary.largestDirectories.forEach((directory, index) => {
+         lines.push(
+            `  ${index + 1}. ${directory.name}`,
+            `     Path: ${directory.path}`,
+            `     Size: ${formatBytes(directory.size)} (${formatExactBytes(directory.size)})`
+         );
+      });
+   }
+
    if (duplicatesEnabled) {
       const largeFileRecommendations = summary.recommendations.filter(
          recommendation => recommendation.type === 'large-file'

@@ -149,6 +149,8 @@ test('scans the current working directory with duplicate detection enabled', asy
       assert.match(result.stdout, /Duplicate files:/);
       assert.match(result.stdout, /Group 1: 2 matching files/);
       assert.match(result.stdout, /Size: 4 B \(4 bytes\)/);
+      assert.match(result.stdout, /Largest Directories:\n  None \(no subdirectories found\)\./);
+      assert.match(result.stdout, /Largest files:/);
       assert.ok(result.stdout.includes(path.join(directory, 'first.txt')));
       assert.ok(result.stdout.includes(path.join(directory, 'second.txt')));
       assert.equal(result.exitCode, 0);
@@ -277,6 +279,29 @@ test('scans a supplied path and displays the summary and largest files', async (
    assert.equal(result.stderr, '');
 });
 
+test('displays nested largest directories with names, paths, and sizes', async () => {
+   const directory = await createTemporaryDirectory();
+   const smallDirectory = path.join(directory, 'small');
+   const largeDirectory = path.join(directory, 'large');
+   const nestedDirectory = path.join(largeDirectory, 'nested');
+   await fs.promises.mkdir(smallDirectory);
+   await fs.promises.mkdir(nestedDirectory, { recursive: true });
+   await fs.promises.writeFile(path.join(smallDirectory, 'small.txt'), '1234');
+   await fs.promises.writeFile(path.join(nestedDirectory, 'nested.txt'), '123456789');
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(result.stdout, /Largest Directories:/);
+   assert.ok(result.stdout.indexOf('large') < result.stdout.indexOf('small'));
+   assert.match(result.stdout, new RegExp(`1\\. large\\n     Path: ${largeDirectory}`));
+   assert.match(result.stdout, /Size: 9 B \(9 bytes\)/);
+   assert.match(result.stdout, new RegExp(`2\\. nested\\n     Path: ${nestedDirectory}`));
+   assert.match(result.stdout, new RegExp(`3\\. small\\n     Path: ${smallDirectory}`));
+   assert.match(result.stdout, /Size: 4 B \(4 bytes\)/);
+   assert.equal(result.exitCode, 0);
+   assert.equal(result.stderr, '');
+});
+
 test('handles empty directories and directories without regular files', async () => {
    const directory = await createTemporaryDirectory();
    await fs.promises.mkdir(path.join(directory, 'empty-child'));
@@ -287,6 +312,16 @@ test('handles empty directories and directories without regular files', async ()
    assert.match(result.stdout, /Files: 0/);
    assert.match(result.stdout, /Directories: 2/);
    assert.match(result.stdout, /Largest files:\n  None \(no regular files found\)\./);
+   assert.match(result.stdout, /Largest Directories:\n  1\. empty-child/);
+   assert.equal(result.exitCode, 0);
+});
+
+test('handles an empty largestDirectories result', async () => {
+   const directory = await createTemporaryDirectory();
+
+   const result = await runCli(['scan', directory]);
+
+   assert.match(result.stdout, /Largest Directories:\n  None \(no subdirectories found\)\./);
    assert.equal(result.exitCode, 0);
 });
 
