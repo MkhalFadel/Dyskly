@@ -37,9 +37,26 @@ dyskly scan --help
 ## Scan report
 
 A scan reports the directory, total logical size, file and directory counts,
-skipped objects, scanning errors, and the five largest files. Files at least
-100 MiB are listed as recommendations for review; size alone does not determine
-whether a file is needed.
+skipped objects, scanning errors, and the five largest files. The report also
+includes a separate "Largest Directories" section containing up to five
+non-root directories, with each directory name, path, and logical size.
+
+Directory sizes are the sum of logical file sizes contained within each
+directory, including nested directories. The scanned root directory itself is
+excluded. This section is informational analysis to help users understand disk
+usage; it does not identify directories as deletion recommendations.
+
+For example:
+
+```text
+Largest Directories:
+  1. cache
+     Path: /path/to/cache
+     Size: 12.34 MiB (12944922 bytes)
+```
+
+Files at least 100 MiB are listed as recommendations for review; size alone
+does not determine whether a file is needed.
 
 With `--duplicates`, Dyskly also reports groups of files with matching sizes
 and SHA-256 content hashes, including each group's size, matching-file count,
