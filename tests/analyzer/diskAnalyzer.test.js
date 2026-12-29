@@ -42,6 +42,7 @@ test('summarizes an empty root directory', () => {
       duplicateHashErrors: 0,
       largestFiles: [],
       largestDirectories: [],
+      emptyDirectories: [],
       recommendations: []
    });
 });
@@ -67,6 +68,7 @@ test('counts root files, including zero-byte files', () => {
          { path: '/root/empty.txt', name: 'empty.txt', size: 0 }
       ],
       largestDirectories: [],
+      emptyDirectories: [],
       recommendations: []
    });
 });
@@ -121,6 +123,7 @@ test('counts nested files, directories, skipped entries, and errors', () => {
       largestDirectories: [
          { path: '/root/child', name: 'child', size: 40 }
       ],
+      emptyDirectories: [],
       recommendations: []
    });
 });
@@ -180,6 +183,104 @@ test('does not mutate the scan result or its nested objects', () => {
    analyzeDiskUsage(result);
 
    assert.deepEqual(result, original);
+});
+
+test('reports one empty child directory', () => {
+   const result = createDirectory({
+      directories: [
+         createDirectory({
+            path: '/root/empty',
+            name: 'empty'
+         })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).emptyDirectories, [
+      { path: '/root/empty', name: 'empty' }
+   ]);
+});
+
+test('reports multiple nested empty directories in deterministic order', () => {
+   const result = createDirectory({
+      directories: [
+         createDirectory({
+            path: '/root/zeta',
+            name: 'zeta'
+         }),
+         createDirectory({
+            path: '/root/parent',
+            name: 'parent',
+            directories: [
+               createDirectory({
+                  path: '/root/parent/alpha',
+                  name: 'alpha'
+               })
+            ]
+         })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).emptyDirectories, [
+      { path: '/root/parent/alpha', name: 'alpha' },
+      { path: '/root/zeta', name: 'zeta' }
+   ]);
+});
+
+test('excludes directories containing files, skipped entries, or scan errors', () => {
+   const result = createDirectory({
+      directories: [
+         createDirectory({
+            path: '/root/files',
+            name: 'files',
+            files: [createFile('/root/files/file.txt', 1)]
+         }),
+         createDirectory({
+            path: '/root/skipped',
+            name: 'skipped',
+            skipped: [{
+               path: '/root/skipped/link',
+               name: 'link',
+               type: 'symlink',
+               reason: 'Symbolic links are not followed'
+            }]
+         }),
+         createDirectory({
+            path: '/root/errors',
+            name: 'errors',
+            errors: [{
+               path: '/root/errors/missing.txt',
+               code: 'ENOENT',
+               message: 'Missing'
+            }]
+         }),
+         createDirectory({
+            path: '/root/empty',
+            name: 'empty'
+         })
+      ]
+   });
+
+   assert.deepEqual(analyzeDiskUsage(result).emptyDirectories, [
+      { path: '/root/empty', name: 'empty' }
+   ]);
+});
+
+test('keeps empty directories separate from recommendations', () => {
+   const result = createDirectory({
+      directories: [
+         createDirectory({
+            path: '/root/empty',
+            name: 'empty'
+         })
+      ]
+   });
+
+   const summary = analyzeDiskUsage(result);
+
+   assert.deepEqual(summary.emptyDirectories, [
+      { path: '/root/empty', name: 'empty' }
+   ]);
+   assert.deepEqual(summary.recommendations, []);
 });
 
 test('includes nested largest directories and excludes the root', () => {
@@ -383,6 +484,7 @@ test('includes duplicate recommendations and hash error counts when provided', (
 
    assert.equal(result.errorCount, 1);
    assert.equal(result.duplicateHashErrors, 2);
+   assert.deepEqual(result.emptyDirectories, []);
    assert.deepEqual(result.recommendations, [{
       type: 'duplicate-file',
       size: 8,

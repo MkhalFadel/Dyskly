@@ -1,6 +1,7 @@
 const { identifyLargeFiles } = require('./rules/largeFileRule');
 const { identifyDuplicateFiles } = require('./rules/duplicateFileRule');
 const { identifyLargestDirectories } = require('./rules/largeDirectoryRule');
+const { identifyEmptyDirectories } = require('./rules/emptyDirectoryRule');
 
 function analyzeDiskUsage(scanResult, options = {}) {
    if (!isRecord(options)) {
@@ -49,6 +50,7 @@ function analyzeDiskUsage(scanResult, options = {}) {
       duplicateHashErrors,
       largestFiles: summary.files.slice(0, 5),
       largestDirectories: identifyLargestDirectories(scanResult),
+      emptyDirectories: identifyEmptyDirectories(scanResult),
       recommendations: [
          ...largeFileRecommendations,
          ...duplicateFileRecommendations
