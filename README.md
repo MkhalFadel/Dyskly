@@ -99,6 +99,36 @@ File Extensions:
 File-extension analysis is informational only. Dyskly identifies extensions
 from filenames; it does not inspect file contents or automatically delete files.
 
+The report also includes an "Old Files" section. By default, regular files
+not modified for at least 90 days are reported; exactly 90 days old qualifies.
+Nested files are included, and results are ordered oldest first. Files with
+future modification timestamps are excluded.
+
+Each entry displays the file name, full path, logical size in human-readable
+and exact-byte formats, last modification timestamp, and age in days. For
+example:
+
+```text
+Old Files:
+  1. archive.log
+     Path: /path/to/archive.log
+     Size: 1.50 KiB (1536 bytes)
+     Modified: 2025-09-01T12:00:00.000Z
+     Age: 120 days
+```
+
+Old-file detection is informational only. An old file is not necessarily safe
+to delete, and Dyskly does not delete files automatically.
+
+Programmatic analyzer callers can configure the threshold in days:
+
+```js
+analyzeDiskUsage(scanResult, { oldFileThreshold: 30 });
+```
+
+The default threshold is 90 days. This option changes the analyzer API only;
+there is no corresponding CLI flag.
+
 Files at least 100 MiB are listed as recommendations for review; size alone
 does not determine whether a file is needed.
 
