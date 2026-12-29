@@ -1,4 +1,5 @@
 const { identifyLargeFiles } = require('./rules/largeFileRule');
+const { identifyDuplicateFiles } = require('./rules/duplicateFileRule');
 
 function analyzeDiskUsage(scanResult, options = {}) {
    if (!isRecord(options)) {
@@ -29,14 +30,27 @@ function analyzeDiskUsage(scanResult, options = {}) {
       return 0;
    });
 
+   const largeFileRecommendations = identifyLargeFiles(scanResult, options.largeFileThreshold);
+   const hasDuplicateHashResult = Object.hasOwn(options, 'duplicateHashResult');
+   const duplicateFileRecommendations = hasDuplicateHashResult
+      ? identifyDuplicateFiles(options.duplicateHashResult)
+      : [];
+   const duplicateHashErrors = hasDuplicateHashResult
+      ? options.duplicateHashResult.errors.length
+      : 0;
+
    return {
       totalSize: scanResult.size,
       fileCount: summary.fileCount,
       directoryCount: summary.directoryCount,
       skippedCount: summary.skippedCount,
       errorCount: summary.errorCount,
+      duplicateHashErrors,
       largestFiles: summary.files.slice(0, 5),
-      recommendations: identifyLargeFiles(scanResult, options.largeFileThreshold)
+      recommendations: [
+         ...largeFileRecommendations,
+         ...duplicateFileRecommendations
+      ]
    };
 }
 

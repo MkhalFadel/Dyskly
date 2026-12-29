@@ -39,6 +39,7 @@ test('summarizes an empty root directory', () => {
       directoryCount: 1,
       skippedCount: 0,
       errorCount: 0,
+      duplicateHashErrors: 0,
       largestFiles: [],
       recommendations: []
    });
@@ -59,6 +60,7 @@ test('counts root files, including zero-byte files', () => {
       directoryCount: 1,
       skippedCount: 0,
       errorCount: 0,
+      duplicateHashErrors: 0,
       largestFiles: [
          { path: '/root/larger.txt', name: 'larger.txt', size: 12 },
          { path: '/root/empty.txt', name: 'empty.txt', size: 0 }
@@ -109,6 +111,7 @@ test('counts nested files, directories, skipped entries, and errors', () => {
       directoryCount: 2,
       skippedCount: 2,
       errorCount: 2,
+      duplicateHashErrors: 0,
       largestFiles: [
          { path: '/root/child/child.txt', name: 'child.txt', size: 40 },
          { path: '/root/root.txt', name: 'root.txt', size: 7 }
@@ -289,4 +292,161 @@ test('rejects invalid and malformed scan results with a stable error code', () =
          name: 'TypeError'
       });
    }
+});
+
+test('includes duplicate recommendations and hash error counts when provided', () => {
+   const scanResult = createDirectory({
+      files: [
+         createFile('/root/one.txt', 8),
+         createFile('/root/two.txt', 8)
+      ],
+      size: 16,
+      errors: [{
+         path: '/root/scanner-error.txt',
+         code: 'EACCES',
+         message: 'Permission denied'
+      }]
+   });
+   const duplicateHashResult = {
+      algorithm: 'sha256',
+      hashes: [
+         { path: '/root/two.txt', name: 'two.txt', size: 8, digest: 'a'.repeat(64) },
+         { path: '/root/one.txt', name: 'one.txt', size: 8, digest: 'a'.repeat(64) }
+      ],
+      errors: [
+         { path: '/root/hash-error-one.txt', code: 'EACCES', message: 'Permission denied', stage: 'hash' },
+         { path: '/root/hash-error-two.txt', code: 'ENOENT', message: 'File disappeared', stage: 'hash' }
+      ]
+   };
+
+   const result = analyzeDiskUsage(scanResult, { duplicateHashResult });
+
+   assert.equal(result.errorCount, 1);
+   assert.equal(result.duplicateHashErrors, 2);
+   assert.deepEqual(result.recommendations, [{
+      type: 'duplicate-file',
+      size: 8,
+      hash: { algorithm: 'sha256', digest: 'a'.repeat(64) },
+      files: [
+         { path: '/root/one.txt', name: 'one.txt', size: 8 },
+         { path: '/root/two.txt', name: 'two.txt', size: 8 }
+      ],
+      reason: 'These files have matching sizes and SHA-256 content hashes; review them before taking action.'
+   }]);
+});
+
+test('returns no duplicate recommendations when provided hashes have no matches', () => {
+   const result = analyzeDiskUsage(createDirectory(), {
+      duplicateHashResult: {
+         algorithm: 'sha256',
+         hashes: [
+            { path: '/root/one.txt', name: 'one.txt', size: 4, digest: 'a'.repeat(64) },
+            { path: '/root/two.txt', name: 'two.txt', size: 4, digest: 'b'.repeat(64) }
+         ],
+         errors: []
+      }
+   });
+
+   assert.deepEqual(result.recommendations, []);
+   assert.equal(result.duplicateHashErrors, 0);
+});
+
+test('includes multiple duplicate groups after unchanged large-file recommendations', () => {
+   const threshold = 10;
+   const scanResult = createDirectory({
+      size: 20,
+      files: [createFile('/root/large.bin', 20)]
+   });
+   const duplicateHashResult = {
+      algorithm: 'sha256',
+      hashes: [
+         { path: '/root/z.txt', name: 'z.txt', size: 5, digest: 'b'.repeat(64) },
+         { path: '/root/b.txt', name: 'b.txt', size: 5, digest: 'b'.repeat(64) },
+         { path: '/root/a.txt', name: 'a.txt', size: 7, digest: 'a'.repeat(64) },
+         { path: '/root/c.txt', name: 'c.txt', size: 7, digest: 'a'.repeat(64) },
+         { path: '/root/large.bin', name: 'large.bin', size: 20, digest: 'c'.repeat(64) }
+      ],
+      errors: []
+   };
+
+   const result = analyzeDiskUsage(scanResult, {
+      largeFileThreshold: threshold,
+      duplicateHashResult
+   });
+
+   assert.deepEqual(result.recommendations, [
+      {
+         type: 'large-file',
+         path: '/root/large.bin',
+         name: 'large.bin',
+         size: 20,
+         reason: `File is at least ${threshold} bytes; review it to determine whether it is still needed.`
+      },
+      {
+         type: 'duplicate-file',
+         size: 7,
+         hash: { algorithm: 'sha256', digest: 'a'.repeat(64) },
+         files: [
+            { path: '/root/a.txt', name: 'a.txt', size: 7 },
+            { path: '/root/c.txt', name: 'c.txt', size: 7 }
+         ],
+         reason: 'These files have matching sizes and SHA-256 content hashes; review them before taking action.'
+      },
+      {
+         type: 'duplicate-file',
+         size: 5,
+         hash: { algorithm: 'sha256', digest: 'b'.repeat(64) },
+         files: [
+            { path: '/root/b.txt', name: 'b.txt', size: 5 },
+            { path: '/root/z.txt', name: 'z.txt', size: 5 }
+         ],
+         reason: 'These files have matching sizes and SHA-256 content hashes; review them before taking action.'
+      }
+   ]);
+});
+
+test('propagates duplicate rule validation errors for malformed supplied results', () => {
+   for (const [duplicateHashResult, code] of [
+      [{ algorithm: 'md5', hashes: [], errors: [] }, 'ERR_UNSUPPORTED_HASH_ALGORITHM'],
+      [{ algorithm: 'sha256', hashes: {}, errors: [] }, 'ERR_INVALID_DUPLICATE_HASH_RESULT']
+   ]) {
+      assert.throws(() => analyzeDiskUsage(createDirectory(), { duplicateHashResult }), {
+         code,
+         name: 'TypeError'
+      });
+   }
+});
+
+test('rejects an explicitly supplied undefined duplicate hash result', () => {
+   assert.throws(() => analyzeDiskUsage(createDirectory(), {
+      duplicateHashResult: undefined
+   }), {
+      code: 'ERR_INVALID_DUPLICATE_HASH_RESULT',
+      name: 'TypeError'
+   });
+});
+
+test('does not mutate scan or duplicate hash results during analysis', () => {
+   const scanResult = createDirectory({
+      size: 12,
+      files: [
+         createFile('/root/first.txt', 6),
+         createFile('/root/second.txt', 6)
+      ]
+   });
+   const duplicateHashResult = {
+      algorithm: 'sha256',
+      hashes: [
+         { path: '/root/second.txt', name: 'second.txt', size: 6, digest: 'd'.repeat(64) },
+         { path: '/root/first.txt', name: 'first.txt', size: 6, digest: 'd'.repeat(64) }
+      ],
+      errors: []
+   };
+   const originalScanResult = structuredClone(scanResult);
+   const originalDuplicateHashResult = structuredClone(duplicateHashResult);
+
+   analyzeDiskUsage(scanResult, { duplicateHashResult });
+
+   assert.deepEqual(scanResult, originalScanResult);
+   assert.deepEqual(duplicateHashResult, originalDuplicateHashResult);
 });
