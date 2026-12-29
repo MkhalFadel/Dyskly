@@ -33,7 +33,8 @@ async function scanFile(filePath) {
       path: absolutePath,
       name: path.basename(absolutePath),
       size: metadata.size,
-      type: 'file'
+      type: 'file',
+      mtime: metadata.mtimeMs
    };
 }
 

@@ -45,6 +45,8 @@ test('scans regular files and calculates their total logical size', async () => 
    const secondFile = path.join(directory, 'second.bin');
    await fs.promises.writeFile(firstFile, 'hello');
    await fs.promises.writeFile(secondFile, Buffer.from([1, 2, 3]));
+   const firstMetadata = await fs.promises.lstat(firstFile);
+   const secondMetadata = await fs.promises.lstat(secondFile);
 
    const result = await scanDirectory(directory);
 
@@ -55,8 +57,20 @@ test('scans regular files and calculates their total logical size', async () => 
    assert.deepEqual(result.files.sort((first, second) =>
       first.name.localeCompare(second.name)
    ), [
-      { path: firstFile, name: 'first.txt', size: 5, type: 'file' },
-      { path: secondFile, name: 'second.bin', size: 3, type: 'file' }
+      {
+         path: firstFile,
+         name: 'first.txt',
+         size: 5,
+         type: 'file',
+         mtime: firstMetadata.mtimeMs
+      },
+      {
+         path: secondFile,
+         name: 'second.bin',
+         size: 3,
+         type: 'file',
+         mtime: secondMetadata.mtimeMs
+      }
    ]);
 });
 
@@ -68,6 +82,7 @@ test('recursively scans nested directories and aggregates sizes', async () => {
    await fs.promises.writeFile(path.join(directory, 'root.txt'), 'abc');
    await fs.promises.writeFile(path.join(childPath, 'child.txt'), 'de');
    await fs.promises.writeFile(path.join(grandchildPath, 'nested.txt'), 'fghi');
+   const nestedMetadata = await fs.promises.lstat(path.join(grandchildPath, 'nested.txt'));
 
    const result = await scanDirectory(directory);
    const child = result.directories[0];
@@ -84,7 +99,8 @@ test('recursively scans nested directories and aggregates sizes', async () => {
       path: path.join(grandchildPath, 'nested.txt'),
       name: 'nested.txt',
       size: 4,
-      type: 'file'
+      type: 'file',
+      mtime: nestedMetadata.mtimeMs
    }]);
 });
 
@@ -215,6 +231,7 @@ test('records a file that disappears after the initial lstat and scans its sibli
    const siblingPath = path.join(directory, 'sibling.txt');
    await fs.promises.writeFile(disappearingPath, 'will disappear');
    await fs.promises.writeFile(siblingPath, 'sibling');
+   const siblingMetadata = await fs.promises.lstat(siblingPath);
 
    const originalLstat = fs.promises.lstat;
    fs.promises.lstat = async function (filePath, ...args) {
@@ -232,7 +249,8 @@ test('records a file that disappears after the initial lstat and scans its sibli
          path: siblingPath,
          name: 'sibling.txt',
          size: 7,
-         type: 'file'
+         type: 'file',
+         mtime: siblingMetadata.mtimeMs
       }]);
       assert.equal(result.errors.length, 1);
       assert.equal(result.errors[0].path, disappearingPath);
@@ -250,6 +268,7 @@ test('records nested read errors and continues scanning siblings', async () => {
    await fs.promises.mkdir(inaccessiblePath);
    await fs.promises.writeFile(path.join(inaccessiblePath, 'nested.txt'), 'nested');
    await fs.promises.writeFile(siblingFilePath, 'sibling');
+   const siblingMetadata = await fs.promises.lstat(siblingFilePath);
 
    const originalReaddir = fs.promises.readdir;
    fs.promises.readdir = async function (directoryPath, ...args) {
@@ -268,7 +287,8 @@ test('records nested read errors and continues scanning siblings', async () => {
          path: siblingFilePath,
          name: 'sibling.txt',
          size: 7,
-         type: 'file'
+         type: 'file',
+         mtime: siblingMetadata.mtimeMs
       }]);
       assert.equal(nested.size, 0);
       assert.equal(nested.errors.length, 1);

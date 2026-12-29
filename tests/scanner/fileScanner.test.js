@@ -28,12 +28,17 @@ test('scans a regular file and returns its metadata', async () => {
    const directory = await createTemporaryDirectory();
    const filePath = path.join(directory, 'example.txt');
    await fs.promises.writeFile(filePath, 'hello, world');
+   const metadata = await fs.promises.lstat(filePath);
+   const result = await scanFile(filePath);
 
-   assert.deepEqual(await scanFile(filePath), {
+   assert.equal(typeof result.mtime, 'number');
+   assert.equal(result.mtime, metadata.mtimeMs);
+   assert.deepEqual(result, {
       path: filePath,
       name: 'example.txt',
       size: 12,
-      type: 'file'
+      type: 'file',
+      mtime: metadata.mtimeMs
    });
 });
 
