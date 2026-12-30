@@ -9,7 +9,7 @@ async function scanFile(filePath) {
    }
 
    const absolutePath = path.resolve(filePath);
-   const metadata = await fs.promises.lstat(absolutePath);
+   const metadata = await fs.promises.lstat(absolutePath, { bigint: true });
 
    if (metadata.isSymbolicLink()) {
       const error = new Error(`Cannot scan symbolic link: ${absolutePath}`);
@@ -32,9 +32,18 @@ async function scanFile(filePath) {
    return {
       path: absolutePath,
       name: path.basename(absolutePath),
-      size: metadata.size,
+      size: Number(metadata.size),
       type: 'file',
-      mtime: metadata.mtimeMs
+      mtime: Number(metadata.mtimeNs) / 1_000_000,
+      identity: {
+         deviceId: metadata.dev.toString(),
+         inode: metadata.ino.toString(),
+         mode: metadata.mode.toString(),
+         size: metadata.size.toString(),
+         linkCount: metadata.nlink.toString(),
+         mtimeNs: metadata.mtimeNs.toString(),
+         ctimeNs: metadata.ctimeNs.toString()
+      }
    };
 }
 

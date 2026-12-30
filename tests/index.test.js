@@ -331,14 +331,17 @@ test('displays old files with metadata, sizes, and formatted ages', async () => 
    const oldTime = Date.now() - 90 * 24 * 60 * 60 * 1000;
    await fs.promises.writeFile(oldFile, '123456789');
    await fs.promises.utimes(oldFile, oldTime / 1000, oldTime / 1000);
-   const metadata = await fs.promises.lstat(oldFile);
+   const metadata = await fs.promises.lstat(oldFile, { bigint: true });
 
    const result = await runCli(['scan', directory]);
 
    assert.match(result.stdout, /Old Files:/);
    assert.match(result.stdout, new RegExp(`1\\. old\\.txt\\n     Path: ${oldFile}`));
    assert.match(result.stdout, /Size: 9 B \(9 bytes\)/);
-   assert.match(result.stdout, new RegExp(`Modified: ${new Date(metadata.mtimeMs).toISOString()}`));
+   assert.match(
+      result.stdout,
+      new RegExp(`Modified: ${new Date(Number(metadata.mtimeNs) / 1_000_000).toISOString()}`)
+   );
    assert.match(result.stdout, /Age: 90(?:\.\d+)? days/);
    assert.equal(result.exitCode, 0);
    assert.equal(result.stderr, '');

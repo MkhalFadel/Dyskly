@@ -10,7 +10,7 @@ async function scanDirectory(directoryPath) {
    }
 
    const absolutePath = path.resolve(directoryPath);
-   const metadata = await fs.promises.lstat(absolutePath);
+   const metadata = await fs.promises.lstat(absolutePath, { bigint: true });
 
    if (metadata.isSymbolicLink()) {
       const error = new Error(`Cannot scan symbolic link as a directory: ${absolutePath}`);
@@ -24,15 +24,16 @@ async function scanDirectory(directoryPath) {
       throw error;
    }
 
-   return scanDirectoryContents(absolutePath, true);
+   return scanDirectoryContents(absolutePath, true, metadata);
 }
 
-async function scanDirectoryContents(directoryPath, isRoot) {
+async function scanDirectoryContents(directoryPath, isRoot, metadata) {
    const result = {
       path: directoryPath,
       name: path.basename(directoryPath) || directoryPath,
       size: 0,
       type: 'directory',
+      identity: createDirectoryIdentity(metadata),
       files: [],
       directories: [],
       skipped: [],
@@ -56,7 +57,7 @@ async function scanDirectoryContents(directoryPath, isRoot) {
       let metadata;
 
       try {
-         metadata = await fs.promises.lstat(entryPath);
+         metadata = await fs.promises.lstat(entryPath, { bigint: true });
       } catch (error) {
          result.errors.push(createErrorEntry(entryPath, error));
          continue;
@@ -84,7 +85,7 @@ async function scanDirectoryContents(directoryPath, isRoot) {
       }
 
       if (metadata.isDirectory()) {
-         const directory = await scanDirectoryContents(entryPath, false);
+         const directory = await scanDirectoryContents(entryPath, false, metadata);
          result.directories.push(directory);
          result.size += directory.size;
          continue;
@@ -100,6 +101,17 @@ async function scanDirectoryContents(directoryPath, isRoot) {
    }
 
    return result;
+}
+
+function createDirectoryIdentity(metadata) {
+   return {
+      deviceId: metadata.dev.toString(),
+      inode: metadata.ino.toString(),
+      mode: metadata.mode.toString(),
+      size: metadata.size.toString(),
+      mtimeNs: metadata.mtimeNs.toString(),
+      ctimeNs: metadata.ctimeNs.toString()
+   };
 }
 
 function createErrorEntry(absolutePath, error) {

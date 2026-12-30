@@ -28,18 +28,69 @@ test('scans a regular file and returns its metadata', async () => {
    const directory = await createTemporaryDirectory();
    const filePath = path.join(directory, 'example.txt');
    await fs.promises.writeFile(filePath, 'hello, world');
-   const metadata = await fs.promises.lstat(filePath);
+   const metadata = await fs.promises.lstat(filePath, { bigint: true });
    const result = await scanFile(filePath);
 
    assert.equal(typeof result.mtime, 'number');
-   assert.equal(result.mtime, metadata.mtimeMs);
+   assert.equal(result.mtime, Number(metadata.mtimeNs) / 1_000_000);
    assert.deepEqual(result, {
       path: filePath,
       name: 'example.txt',
       size: 12,
       type: 'file',
-      mtime: metadata.mtimeMs
+      mtime: Number(metadata.mtimeNs) / 1_000_000,
+      identity: createIdentity(metadata)
    });
+});
+
+test('preserves fractional millisecond mtime precision', async () => {
+   const directory = await createTemporaryDirectory();
+   const filePath = path.join(directory, 'fractional-mtime.txt');
+   await fs.promises.writeFile(filePath, 'fractional');
+   const modificationTime = 1_700_000_000_123.456;
+   await fs.promises.utimes(filePath, modificationTime / 1000, modificationTime / 1000);
+   const metadata = await fs.promises.lstat(filePath, { bigint: true });
+
+   const result = await scanFile(filePath);
+
+   assert.equal(result.mtime, Number(metadata.mtimeNs) / 1_000_000);
+   assert.equal(result.identity.mtimeNs, metadata.mtimeNs.toString());
+});
+
+test('includes exact file identity metadata and no BigInt values', async () => {
+   const directory = await createTemporaryDirectory();
+   const filePath = path.join(directory, 'identity.txt');
+   await fs.promises.writeFile(filePath, 'identity');
+   const metadata = await fs.promises.lstat(filePath, { bigint: true });
+
+   const result = await scanFile(filePath);
+
+   assert.deepEqual(result.identity, createIdentity(metadata));
+   assert.equal(Object.values(result.identity).every(value => typeof value === 'string'), true);
+   assert.equal(hasBigInt(result), false);
+});
+
+test('includes linkCount for hard-linked files where supported', async t => {
+   const directory = await createTemporaryDirectory();
+   const filePath = path.join(directory, 'original.txt');
+   const linkPath = path.join(directory, 'hard-link.txt');
+   await fs.promises.writeFile(filePath, 'hard link');
+
+   try {
+      await fs.promises.link(filePath, linkPath);
+   } catch (error) {
+      if (['EACCES', 'EPERM', 'ENOTSUP'].includes(error.code)) {
+         t.skip(`Hard links are unavailable: ${error.code}`);
+         return;
+      }
+      throw error;
+   }
+
+   const metadata = await fs.promises.lstat(filePath, { bigint: true });
+   const result = await scanFile(filePath);
+
+   assert.equal(result.identity.linkCount, metadata.nlink.toString());
+   assert.equal(result.identity.linkCount, '2');
 });
 
 test('resolves relative file paths to absolute paths', async () => {
@@ -122,3 +173,25 @@ test('rejects invalid inputs with a clear error code', async () => {
       });
    }
 });
+
+function createIdentity(metadata) {
+   return {
+      deviceId: metadata.dev.toString(),
+      inode: metadata.ino.toString(),
+      mode: metadata.mode.toString(),
+      size: metadata.size.toString(),
+      linkCount: metadata.nlink.toString(),
+      mtimeNs: metadata.mtimeNs.toString(),
+      ctimeNs: metadata.ctimeNs.toString()
+   };
+}
+
+function hasBigInt(value) {
+   if (typeof value === 'bigint') {
+      return true;
+   }
+   if (typeof value !== 'object' || value === null) {
+      return false;
+   }
+   return Object.values(value).some(hasBigInt);
+}
